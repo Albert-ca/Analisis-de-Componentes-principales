@@ -1,0 +1,440 @@
+---
+title: "Análisis de Componentes Principales"
+author: "Alberto, Huamayalli"
+date: "1/10/2025"
+output:
+  pdf_document:
+    latex_engine: xelatex
+    toc: yes
+    toc_depth: 5
+    number_sections: yes
+    highlight: tango
+fontsize: 11pt
+mainfont: "Times New Roman"
+geometry: margin=2.5cm
+---
+
+```{r,echo=FALSE}
+rm(list= ls())
+```
+
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+	echo = TRUE,
+	message = FALSE,
+	warning = FALSE
+)
+```
+
+```{r,message=F, warning=FALSE, echo=FALSE}
+library(pacman)
+p_load(dplyr, ggplot2, tidyr)
+```
+
+
+# **Introducción**
+
+En algunas investigaciones las variables a analizar están muy correlacionadas, ello podría causar redundancia de información, allí es donde entra los componentes principales o variables principales, donde se asignan componentes que expliquen la mayor información posible del estudio, evitando así la **multicolinealidad** en regresión por ejemplo, otra ventaja a mencionar es la reducción de las dimensiones de las variables, para que sea más manejable y accesible al momento de analizarlas. 
+
+# **Geometría de ACP**
+
+Para explicar esta sección tomaremos en cuenta el siguiente ejemplo donde buscaremos reducir el espacio bidimensional a una sola dimensión, usaremos una semilla de 120 para que los valores no cambien.
+
+```{r,echo=FALSE}
+set.seed(120)
+x1 = sample(1:20,10)
+x2 = sample(-10:10,10)
+datos <- data.frame(x1,x2,desvi_x1 = x1 - mean(x1),
+                    desvi_x2 = x2 - mean(x2)); knitr::kable(head(datos), caption = "Primeras 6 filas de los datos generados")
+```
+
+```{r}
+media_x1 = mean(x1); media_x1
+media_x2 = mean(x2); media_x2
+var_x1_cen = var(datos$desvi_x1); var_x1_cen
+var_x2_cen = var(datos$desvi_x2); var_x2_cen
+```
+**Matriz de variancia y covariancia de las variables originales**
+
+```{r, echo=FALSE}
+S = cov(data.frame(x1, x2)); S
+varianza_total <- var(datos$desvi_x1) + var(datos$desvi_x2); varianza_total
+```
+
+Antes de seguir con la explicación.
+
+# **¿Matriz de variancia y covariancia o correlaciones?**
+
+En este caso usaremos la matriz de variancia y covariancia porque las variancias de las variables originales X1 y X2 son parecidas y estamos suponiendo que tienen las mismas unidades, sin embargo en las mayorías de los casos esto no es así.
+
+## **¿Qué pasa si las variables tienen unidades o escalas muy diferentes?**
+
+Imaginemos que X1 es la altura de una persona en metros (ej. 1.75, Varianza ≈ 0.01) y X2 es su salario en soles (ej. 3000, Varianza ≈ 1,000,000). Si aplicamos PCA sobre la matriz de covarianza, la variable del salario, por tener una varianza muchísimo más grande, dominaría por completo el análisis. El primer componente principal sería prácticamente solo el salario.
+Para evitar ello y dar a todas las variables la misma oportunidad de contribuir al análisis, estandarizamos las variables para que todas tengan una media de 0 y una varianza de 1, ya que un PCA sobre datos estandarizados es matemáticamente equivalente a realizarlo sobre la matriz de correlación (R).
+
+**Matriz de correlaciones de las variables originales**
+
+```{r}
+R = cor(data.frame(x1,x2)); R
+```
+
+```{r, echo=FALSE}
+eigen_cor <- eigen(R)
+cat("\nAutovalores de la Matriz de Correlación:\n")
+print(eigen_cor$values)
+cat("\nSuma de los autovalores de la Matriz de Correlación:\n")
+sum(eigen_cor$values)
+```
+Justamente la suma es 2, dado que, estamos trabajando con dos variables. 
+Habiendo aclarado ello continuaremos con la explicación usando matrices de variancia y covariancia, posteriormente usaremos códigos en R donde podemos aplicar PCA tanto en variancia y covariancia como correlaciones.   
+
+
+```{r, message=FALSE, echo=FALSE}
+datos %>% ggplot(aes(x = desvi_x1, y = desvi_x2)) + geom_point(size = 2) +
+  labs(x = "x1 centrada", y = "x2 centrada") + 
+  geom_abline(slope = tan(15 * pi/180), intercept = 0, color = "red", size = 0.8) +
+  geom_hline(yintercept = 0) +  geom_vline(xintercept = 0) + coord_fixed()
+```
+
+Hemos proyectado una recta $X_{1}^*$ sobre X1 centrada, hemos asignado un ángulo de 15 grados como ejemplo y proyectaremos esas observaciones a la recta $X_{1}^*$, reduciendo así la dimensionalidad de las variables, las proyeccciones de cualquier punto sobre el eje $X_{1}^*$ está dada por la siguiente expresión: 
+
+$$x_{1}^* = cos\theta (x1) + sen\theta (x2)$$
+Donde $x_{1}^*$ es la coordenada del nuevo eje, mientras que x1 y x2 son las coordenadas de los ejes originales. 
+
+![](imagen1.jpg)
+
+
+Ahora proyectaremos los nuevos puntos proyectados
+
+```{r, echo=FALSE}
+datos$x1_proye = 0.9659258*datos$desvi_x1 + 0.258819*datos$desvi_x2; knitr::kable(head(datos), caption = "Primeras 6 filas de los nuevos puntos proyectados")
+```
+
+**Varianza de** $x_{1}^*$ **proyectado**
+
+```{r}
+var_x1_proy = var(datos$x1_proye); var_x1_proy
+
+```
+
+```{r}
+var_x1_proy
+var_x1_cen
+var_x2_cen
+```
+
+Podemos observar que 55.79552 > 41.82222 > 39.43333, podemos ver también que las proyecciones son un 68.66% de la variabilidad total (55.79552/81.25555), Pero lo importante es que la varianza de las proyecciones sobre este eje es mayor que la varianza de los ejes por separado. Obtener un componente principal es encontrar el $\theta$ que explique la mayor variabilidad posible de la nueva variable sobre los ejes principales, ahora encontraremos ese $\theta$ que maximice ello 
+
+```{r, echo=FALSE}
+angulos_grados <- seq(from = 0, to = 90, by = 1)
+varianza_total = var_x1_cen + var_x2_cen
+resultados <- data.frame()
+
+# --- Paso 4: Calcular la varianza para cada ángulo ---
+# Usaremos sapply para aplicar el cálculo a toda nuestra secuencia de ángulos
+for (angulo_grados in 0:90) {
+  
+  # Convertir el ángulo a radianes
+  angulo_rad <- angulo_grados * pi / 180
+  
+  # Calcular la nueva variable x1_star
+  x1_star <- datos$desvi_x1 * cos(angulo_rad) + datos$desvi_x2 * sin(angulo_rad)
+  
+  # Calcular su varianza
+  varianza_x1_star <- var(x1_star)
+  
+  # Calcular el porcentaje de la varianza total
+  porcentaje <- (varianza_x1_star / varianza_total) * 100
+  
+  # Añadir a la tabla de resultados
+  resultados <- rbind(resultados, data.frame(
+    Angulo_Theta = angulo_grados,
+    Varianza_Total = varianza_total,
+    Varianza_x1_star = varianza_x1_star,
+    Porcentaje = porcentaje
+  ))
+}
+head(resultados,20)
+print(resultados[which.max(resultados$Porcentaje), ])
+```
+
+Vemos que cuando $\theta = 44$ se logra la mayor maximización, con un 84.81% sobre la variabilidad total, pero podemos observar que hay aproximadamente un 16% que no se esta captando, he allí donde entra la inclusión de otra componente. A continuación colocaremos la ecuación general de la primera componente
+
+**Ecuación general de la primera componente**
+
+```{r,echo=FALSE}
+datos$x1_proye = 0.7193398*datos$desvi_x1 + 0.6946584*datos$desvi_x2
+```
+
+
+
+$$x_{1}^* = cos(44) (x1) + sen(44) (x2)$$
+
+$$x_{1}^* = 0.7193398 (x1) + 0.6946584 (x2)$$
+
+**Ecuación para el segundo eje será por lo tanto**
+
+$$x_{2}^* = - sen(\theta)(x1) + cos(\theta)(x2)$$
+Reemplazando $\theta = 44$
+
+
+$$x_{2}^* = -0.6946584(x1) + 0.7193398(x2)$$
+Ahora incluyeremos la proyección del segundo eje 
+
+```{r, echo=FALSE}
+datos$x2_proyec = -0.6946584*datos$desvi_x1 + 0.7193398*datos$desvi_x2; knitr::kable(head(datos), caption = "Primeras 6 filas de nuestras proyecciones con el ángulo theta maximizado")
+```
+
+**Matriz variancia y covariancia de los ejes proyectados**
+
+```{r, echo=FALSE}
+S1_proy = cov(data.frame(datos$x1_proye, datos$x2_proyec)); S1_proy
+Varianza_total_proye = S1_proy[1,1] + S1_proy[2,2]; Varianza_total_proye
+colnames(S1_proy) = c("X1*","X2*")
+row.names(S1_proy) = c("X1*","X2*")
+knitr::kable(S1_proy, caption = "Matriz variancia covariancia de nuestras componentes")
+```
+
+**Matriz de correlaciones de los ejes proyectados**
+
+```{r, echo = FALSE}
+R1 = cor(data.frame(datos$x1_proye, datos$x2_proyec))
+colnames(R1) = c("X1*","X2*")
+row.names(R1) = c("X1*","X2*")
+knitr::kable(R1, caption = "Matriz de correlaciones de nuestras componentes")
+```
+
+**Gráfico incluyendo la segunda componente**
+
+```{r,echo=FALSE}
+datos %>% ggplot(aes(x = desvi_x1, y = desvi_x2)) + geom_point(size = 2) +
+  labs(x = "x1 centrada", y = "x2 centrada") + 
+  geom_abline(slope = tan(44*pi/180), intercept = 0, color = "red", size = 0.8) +
+  geom_abline(slope = tan((44+90)*pi/180), intercept = 0, color = "blue", size = 0.8) +
+  geom_hline(yintercept = 0) +  geom_vline(xintercept = 0) + coord_fixed()
+```
+
+```{r}
+round(Varianza_total_proye,2) == round(varianza_total,2)
+```
+# **Conclusión**
+
+Podemos observar que la suma de las varianzas de nuestras componentes es la mismas que la de los datos originales, es lógico porque la orientación de los puntos no ha cambiado, la correlación es aprox. 0 entre las nuevas componentes, es decir están **incorrelacionadas**, las nuevas coordenadas son los **score o puntuaciones de las observaciones** en el nuevo eje o componente; hemos visto en este ejemplo con 2 variables, pero se puede generalizar para n-variables, de tal forma que el pimer eje o componente, captará la mayor variabilidad o información de las variables originales, así sucesivamente. El número máximo de componentes será el mismo número de variables a analizar. Tener en cuenta que para que se pueda seguir haciendo ACP, debemos primero probar que las variables están correlacionadas, ello lo evaluaremos con la prueba de esfericidad de bartleet 
+
+# **ACP de 2 variables**
+
+Dado que ya se ha explicado la importancia de los componentes y la utilidad de las mismas, debemos ahora generalizar esta intuición desarrollada, explicaremos dos términos sumamente importancia para esta técnica estadística.
+
+## **Autovalores y Autovectores**
+
+Para explicar ello, tomaremos de ejemplo el caso previamente realizado donde las 2 variables están correlacionadas entre sí. Al estar correlacionadas el gráfico de dispersión formará una elipse
+
+```{r,echo=FALSE}
+datos %>% ggplot(aes(x = desvi_x1, y = desvi_x2)) + geom_point(size = .8) +
+  stat_ellipse(level = .95, color = "blue") + labs(title = "Gráfico de dispersion con elipse a un 95%",
+                                   x = "X1 centrada", y = "X2 centrada") + coord_flip() + 
+  geom_hline(yintercept = 0, size = 0.5, alpha = 0.3) + 
+  geom_vline(xintercept = 0, size = 0.5, alpha = 0.3) + theme_bw()
+```
+
+Por lo tanto al trazar dos líneas que midan longitud y altura, son los autovectores; cada autovector está asociada a un autovalor, el autovalor nos da una medida de la longitud del autovector y teniendo en cuenta esa medida podemos tener una idea de lo homogénea o heterogénea que están los datos  
+
+
+```{r}
+# Datos originales
+X = matrix(c(x1,x2), ncol = 2, nrow = 10);X
+```
+```{r}
+# Datos centrados
+
+Xm  = matrix(c(datos$desvi_x1,datos$desvi_x2),ncol = 2, nrow = 10)
+SSCP = t(Xm) %*% (Xm) 
+S = SSCP/9; S
+```
+
+
+```{r}
+# Autovalores es la varianza de cada componente, que explica la variabilidad de nuestros datos originales
+
+eigen(S)$values
+
+```
+
+
+```{r,echo=FALSE}
+#Autovectores
+autovectores=eigen(S)$vectors
+colnames(autovectores) = c("x1","x2")
+row.names(autovectores) = c("PC1","PC2")
+```
+
+```{r, echo=FALSE}
+knitr::kable(autovectores, caption = "Matriz de autovectores")
+```
+
+
+La suma de los autovalores deben dar la suma de las varianzas de las variables originales, y los autovectores es el cos($\theta$) aprox, entonces los coeficientes de los vectores (u1 y u2) son el ángulo generado al hacer las proyecciones sobre los ejes principales que maximice la mayor información posible sobre éstas.
+
+```{r}
+sum(eigen(S)$values)
+```
+
+Por lo tanto podemos expresar los componentes de la siguientes manera: 
+
+$$x_{1}^* = u_{11}X_{1} + u_{12}X_{2}$$
+
+Tienen que cumplir ciertas condiciones, pero necesarias para que los ejes sean ortogonales
+
+$$u_{11}^2 + u_{12}^2 = 1$$ 
+ 
+$$u_{21}^2 + u_{22}^2 = 1$$ 
+
+ $$u_{11} u_{12} + u_{21} u_{22}   = 0$$ 
+
+```{r}
+eigen(S)$vectors[1,1]^2 + eigen(S)$vectors[1,2]^2
+eigen(S)$vectors[1,1]*eigen(S)$vectors[1,2] + eigen(S)$vectors[2,1]*eigen(S)$vectors[2,2] 
+
+```
+En forma general las j-ésimas componentes están expresadas por la siguiente ecuación
+
+$$y_{j} = u_{j1}x_1 + u_{j2}x_{2} + ... + u_{jp}x_p$$
+
+Donde $j = 1,....,p$; en forma matricial. 
+
+$y = AX$
+
+Donde:
+
+
+$$
+y = \begin{pmatrix}
+ y_{1}  \\
+ y_{2}  \\
+ \vdots \\
+ y_{p}
+\end{pmatrix}
+$$
+
+
+
+$$
+A = \begin{pmatrix}
+ u_{11} & u_{12} & \dots & u_{1p} \\
+ u_{21} & u_{22} & \dots & u_{2p} \\
+ \vdots & \vdots & \ddots & \vdots \\
+ u_{p1} & u_{p2} & \dots & u_{pp}
+\end{pmatrix}
+$$
+
+$$
+X = \begin{pmatrix}
+ x_{1}  \\
+ x_{2}  \\
+ \vdots \\
+ x_{p}
+\end{pmatrix}
+$$
+
+
+Se puede confirmar que cumple esas condiciones antes mencionadas, pero **¿Por qué el autovector es el coseno del ángulo que maximiza esa variabilidad?**, dado que encontramos que el $\theta$ max es 44, el autovector nos devuelve es la "traducción" de ese ángulo a los ejes originales, es decir nos dice que la dirección principal de los datos se compone de una parte de 0.721 en la dirección de x1 y una parte de 0.693 en la dirección de x2. 
+
+## **Score o puntuaciones**
+
+El score es la proyección de los nuevos puntos sobre el eje de componentes principales, es simplemente la aplicación de los componentes principales sobre los ejes centrados de las variables originales.
+
+```{r}
+prcomp(X)$x
+```
+En ocasiones las puntuaciones de los ACP se presentan estandarizados o tipificado que media 0 y varianza 1
+
+
+## **Cargas factoriales**
+
+En ACP es importante tener en cuenta las correlaciones de las variables con los componentes para saber que tan importantes es esa variables en la componente, para evaluar esa importancia tendremos que hacerlo con las **cargas factoriales** que justamente miden ello. Así la carga $l_{hj}$ está expresada por la siguiente ecuación: 
+
+$$l_{hj} = \frac{u_{hj}}{\hat{s}_{j}}\sqrt\lambda_{h}$$
+La importancia de x1 para nuestra primera componente 
+
+$l_{11} = \frac{-0.7218790}{\sqrt{41.82222}}\sqrt{68.9189135} = -0.92668$
+
+La importancia de x2 para nuestra primera componente
+
+$l_{12} = \frac{0.6920193}{\sqrt{39.43333}}\sqrt{68.9189135} = 0.91486$
+
+La importancia de x1 para nuestra segunda componente 
+
+$l_{21} = \frac{-0.6920193}{\sqrt{41.82222}}\sqrt{12.3366454} = -0.37585$
+
+La importancia de x2 para nuestra segunda componente 
+
+$l_{22} = \frac{-0.7218790}{\sqrt{39.43333}}\sqrt{12.3366454} = −0.4038$
+
+# **Usando librerías para hacer PCA**
+
+## **FactoMineR**
+
+En este paquete, hay una función llamada ***PCA*** donde podemos tener todos los cálculos desarrollados en una sola línea.
+
+```{r}
+library(FactoMineR)
+PCA(data.frame(x1, x2), scale.unit = TRUE, graph = TRUE) -> acp
+
+summary(acp) 
+
+acp$var
+```
+Tener en cuenta que aquí hay varias medidas a analizar, podemos ver que la **dimensión 1 tiene un autovalor mayor a 1**, por ende sólo se tomaría ese autovalor con el riesgo de perder el 16% aprox. de la información del estudio.
+
+**¿Por qué tiene que ser mayor que uno el autovalor para elegir una dimensión?**
+
+1. **Estandarización:** Cuando se trabaja con la matriz de correlación, es porque primero se ha estandarizado todas las variables originales. Este proceso fuerza a que cada una de ellas tenga una varianza de 1.
+
+2. **Varianza Total:** Si se tiene, por ejemplo, p=10 variables, la varianza total es la suma de las varianzas de cada una: 1 + 1 + 1 + ... + 1 = 10. La varianza total es simplemente p.
+
+3. **El Autovalor Promedio:** Un autovalor es la varianza de un componente principal. La suma de todos los autovalores es igual a la varianza total (p). Por lo tanto, el autovalor promedio es (Varianza Total / p)=(p / p) = 1.
+
+4. **El Criterio de Kaiser:** Dice que solo debemos retener los componentes que explican una cantidad de varianza **superior al promedio**. Dado que el promedio es 1, **retenemos solo los componentes cuyo autovalor es mayor que 1.**
+
+- **Coord o cor**
+
+Es la matriz de correlaciones entre las variables originales y las componentes, mientras más cerca esté a 1 hay una fuerte correlación.
+
+ - **cos2**
+
+**Cos2** es el cuadrado de la correlación. Su valor va de 0 a 1 y te dice **qué proporción de la varianza de una variable es explicada por un componente.**
+
+- **ctr**
+Es una medida que nos dice del 100% de mi componente **¿Qué tanto aporta mi variable a la componente?**
+
+
+## **Gráficos**
+
+Gráfico usualmente usado para PCA
+
+```{r}
+library(factoextra)
+library(ggplot2)
+library(patchwork)
+
+a=fviz_eig(acp,choice='eigenvalue',geom="line",linecolor = '#3A5FCD',
+           xlab = 'Componentes Principales')
+  
+
+b=fviz_screeplot(acp, ncp=9, addlabels=TRUE,hjust = 0.5,linecolor = "#FC4E07",
+               barfill = "#00AFBB",xlab = "Componentes Principales")
+
+c=fviz_pca_var(acp, col.var="#FF3030")
+
+
+d =fviz_pca_biplot(acp, repel = F,
+                col.var = "#EE3A8C",
+                col.ind = "green" )
+```
+
+```{r}
+a | b / c | d
+```
+
+En el biplot, podemos observar que las variables originales x1 y x2 (flechas rojas) apuntan en la misma dirección general que el primer eje (Dim 1), confirmando su alta correlación positiva. Además, vemos que los individuos 6 y 8 tienen valores altos en Dim 1, mientras que los individuos 4 y 5 tienen valores muy negativos. 
